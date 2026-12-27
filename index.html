@@ -1,0 +1,201 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KLAWSET — Digital Wardrobe</title>
+<style>
+:root{--bg:#101010;--panel:#191919;--line:#303030;--muted:#999;--white:#f4f1eb}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--white);font-family:Arial,sans-serif}
+header{padding:25px 6%;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:15px}
+.logo{font-size:27px;font-weight:900;letter-spacing:5px}
+header span{color:var(--muted);font-size:12px;letter-spacing:2px}
+nav{padding:15px 6%;display:flex;gap:9px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+button,.tab{background:#222;color:var(--white);border:1px solid var(--line);padding:11px 15px;border-radius:5px;cursor:pointer}
+button:hover,.tab.active{background:var(--white);color:#111}
+main{padding:30px 6%;max-width:1300px;margin:auto}
+h1{font-size:32px;margin:0 0 8px}
+.sub{color:var(--muted);margin-bottom:25px}
+.panel{background:var(--panel);border:1px solid var(--line);padding:20px;border-radius:9px;margin-bottom:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px}
+.item{background:#202020;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.photo{height:155px;background:#292929;display:flex;align-items:center;justify-content:center;color:#777;font-size:12px}
+.photo img{width:100%;height:100%;object-fit:cover}
+.info{padding:12px}
+.info strong{display:block;margin-bottom:5px}
+small,.muted{color:var(--muted)}
+.actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.actions button{padding:7px 9px;font-size:12px}
+input,select,textarea{background:#101010;border:1px solid var(--line);color:white;padding:11px;border-radius:5px;width:100%;margin:6px 0 12px}
+label{font-size:12px;color:var(--muted)}
+.formgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.section{display:none}
+.section.active{display:block}
+.outfit{display:flex;gap:10px;flex-wrap:wrap;margin:15px 0}
+.piece{background:#242424;border:1px solid var(--line);padding:12px;border-radius:6px;min-width:110px}
+.empty{color:var(--muted);padding:25px;text-align:center}
+footer{padding:30px 6%;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+@media(max-width:600px){header{padding:20px}main{padding:22px 16px}h1{font-size:26px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<header>
+ <div class="logo">KLAWSET.</div>
+ <span>YOUR WARDROBE. YOUR RULES.</span>
+</header>
+<nav>
+ <button class="tab active" data-tab="wardrobe">Wardrobe</button>
+ <button class="tab" data-tab="builder">Outfit builder</button>
+ <button class="tab" data-tab="saved">Saved outfits</button>
+ <button class="tab" data-tab="planner">Calendar</button>
+ <button class="tab" data-tab="wishlist">Wishlist</button>
+</nav>
+<main>
+<section id="wardrobe" class="section active">
+ <h1>Your wardrobe.</h1>
+ <p class="sub">Every piece, in one place.</p>
+ <div class="panel">
+  <div class="formgrid">
+   <div><label>SEARCH YOUR CLOSET</label><input id="search" placeholder="Search clothing..." oninput="render()"></div>
+   <div><label>FILTER CATEGORY</label><select id="filter" onchange="render()"><option value="">All categories</option><option>Tops</option><option>Shirts</option><option>Outerwear</option><option>Bottoms</option><option>Shoes</option><option>Accessories</option><option>Ties</option></select></div>
+  </div>
+  <button onclick="document.getElementById('addform').hidden=!document.getElementById('addform').hidden">+ Add clothing</button>
+  <div id="addform" hidden>
+   <h3>Add a piece</h3>
+   <div class="formgrid">
+    <div><label>NAME</label><input id="newname" placeholder="e.g. Navy cardigan"></div>
+    <div><label>CATEGORY</label><select id="newcat"><option>Tops</option><option>Shirts</option><option>Outerwear</option><option>Bottoms</option><option>Shoes</option><option>Accessories</option><option>Ties</option></select></div>
+    <div><label>COLOUR</label><input id="newcolor" placeholder="e.g. Navy"></div>
+    <div><label>PHOTO</label><input id="newphoto" type="file" accept="image/*"></div>
+   </div>
+   <button onclick="addItem()">Save clothing</button>
+  </div>
+ </div>
+ <div id="items" class="grid"></div>
+</section>
+
+<section id="builder" class="section">
+ <h1>Build an outfit.</h1>
+ <p class="sub">Put together your next fit.</p>
+ <div class="panel">
+  <div class="formgrid">
+   <div><label>TOP</label><select id="top"></select></div>
+   <div><label>BOTTOM</label><select id="bottom"></select></div>
+   <div><label>OUTERWEAR</label><select id="outer"></select></div>
+   <div><label>SHOES</label><select id="shoe"></select></div>
+   <div><label>ACCESSORY / TIE</label><select id="accessory"></select></div>
+  </div>
+  <button onclick="showOutfit()">Preview outfit</button>
+  <button onclick="randomOutfit()">Random outfit</button>
+  <div id="preview" class="outfit"></div>
+  <input id="outfitname" placeholder="Name this outfit (optional)">
+  <button onclick="saveOutfit()">Save outfit</button>
+ </div>
+</section>
+
+<section id="saved" class="section">
+ <h1>Saved outfits.</h1><p class="sub">Your personal lookbook.</p>
+ <div id="savedlist" class="grid"></div>
+</section>
+
+<section id="planner" class="section">
+ <h1>Outfit calendar.</h1><p class="sub">Plan what you're wearing.</p>
+ <div class="panel">
+  <label>DATE</label><input type="date" id="plandate">
+  <label>OUTFIT</label><select id="planoutfit"></select>
+  <button onclick="addPlan()">Add to calendar</button>
+ </div>
+ <div id="plans"></div>
+</section>
+
+<section id="wishlist" class="section">
+ <h1>Wishlist.</h1><p class="sub">Pieces you're looking to add.</p>
+ <div class="panel">
+  <input id="wishname" placeholder="What do you want to add?">
+  <input id="wishnote" placeholder="Colour, style or details">
+  <button onclick="addWish()">Add to wishlist</button>
+ </div>
+ <div id="wishlist" class="grid"></div>
+</section>
+</main>
+<footer>KLAWSET. — PERSONAL DIGITAL WARDROBE<br><br>Your wardrobe data is saved in this browser. Export a backup before clearing browser data.</footer>
+
+<script>
+const starter=[
+["White T-shirt","Tops","White"],["Black T-shirt","Tops","Black"],["White long-sleeve tee","Tops","White"],
+["White button-up","Shirts","White"],["White long-sleeve button-up","Shirts","White"],["White shirt with blue stripes","Shirts","White / Blue"],["Yellow polo","Tops","Yellow"],
+["Black collared zip-up","Outerwear","Black"],["Dark green sweater","Outerwear","Green"],["Cream sweater","Outerwear","Cream"],["Black hoodie","Outerwear","Black"],["Black pullover","Outerwear","Black"],["Grey pullover","Outerwear","Grey"],["Brown quarter-zip","Outerwear","Brown"],["Grey blazer","Outerwear","Grey"],["Brown textured workwear zip-up","Outerwear","Brown"],["Black cardigan","Outerwear","Black"],
+["Black jeans","Bottoms","Black"],["Black loose formal trousers","Bottoms","Black"],["Black sweats","Bottoms","Black"],["Blue jeans","Bottoms","Blue"],["Charcoal sweats","Bottoms","Charcoal"],
+["Penny loafers 1","Shoes","Black"],["Penny loafers 2","Shoes","Black"],["Onitsuka Tigers","Shoes","Mixed"],["Black Speedcats","Shoes","Black"],
+["Gold tie","Ties","Gold"],["Black tie","Ties","Black"],["Brown tie","Ties","Brown"],
+["Small ring 1","Accessories","Silver"],["Small ring 2","Accessories","Silver"],["Big ring","Accessories","Silver"],["Necklace","Accessories","Silver"],["Black glasses","Accessories","Black"],["Black leather belt","Accessories","Black"],["Black leather bag","Accessories","Black"],["Perfume","Accessories","—"]
+];
+let items=JSON.parse(localStorage.getItem("klaw-items")||"null")||starter.map((x,i)=>({id:i+1,name:x[0],cat:x[1],color:x[2],photo:""}));
+let saved=JSON.parse(localStorage.getItem("klaw-saved")||"[]");
+let plans=JSON.parse(localStorage.getItem("klaw-plans")||"[]");
+let wishes=JSON.parse(localStorage.getItem("klaw-wishes")||"[]");
+let current=[];
+function persist(){localStorage.setItem("klaw-items",JSON.stringify(items));localStorage.setItem("klaw-saved",JSON.stringify(saved));localStorage.setItem("klaw-plans",JSON.stringify(plans));localStorage.setItem("klaw-wishes",JSON.stringify(wishes))}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function render(){
+ let q=document.getElementById("search").value.toLowerCase(),f=document.getElementById("filter").value;
+ let list=items.filter(x=>(!f||x.cat===f)&&(`${x.name} ${x.color} ${x.cat}`).toLowerCase().includes(q));
+ document.getElementById("items").innerHTML=list.map(x=>`<div class="item"><div class="photo">${x.photo?`<img src="${x.photo}">`:esc(x.cat)}</div><div class="info"><strong>${esc(x.name)}</strong><small>${esc(x.color)} · ${esc(x.cat)}</small><div class="actions"><button onclick="removeItem(${x.id})">Remove</button></div></div></div>`).join("")||'<div class="empty">No clothing found.</div>';
+ fillSelects();
+}
+function addItem(){
+ let name=document.getElementById("newname").value.trim(),cat=document.getElementById("newcat").value,color=document.getElementById("newcolor").value.trim()||"—",file=document.getElementById("newphoto").files[0];
+ if(!name)return alert("Enter a clothing name.");
+ let add=photo=>{items.push({id:Date.now(),name,cat,color,photo:photo||""});persist();render();document.getElementById("addform").hidden=true;document.getElementById("newname").value="";document.getElementById("newcolor").value="";document.getElementById("newphoto").value=""};
+ if(file){let r=new FileReader();r.onload=()=>add(r.result);r.readAsDataURL(file)}else add("");
+}
+function removeItem(id){if(confirm("Remove this item?")){items=items.filter(x=>x.id!==id);persist();render()}}
+function fillSelects(){
+ let groups={top:["Tops","Shirts"],bottom:["Bottoms"],outer:["Outerwear"],shoe:["Shoes"],accessory:["Accessories","Ties"]};
+ for(let [id,cats] of Object.entries(groups)){let el=document.getElementById(id),old=el.value;el.innerHTML='<option value="">— None —</option>'+items.filter(x=>cats.includes(x.cat)).map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join("");el.value=old}
+ document.getElementById("planoutfit").innerHTML=saved.map((x,i)=>`<option value="${i}">${esc(x.name)}</option>`).join("");
+}
+function showOutfit(){
+ current=["top","bottom","outer","shoe","accessory"].map(id=>items.find(x=>x.id==document.getElementById(id).value)).filter(Boolean);
+ document.getElementById("preview").innerHTML=current.map(x=>`<div class="piece"><b>${esc(x.name)}</b><br><small>${esc(x.cat)}</small></div>`).join("")||"Choose some pieces first.";
+}
+function randomOutfit(){
+ let groups={top:["Tops","Shirts"],bottom:["Bottoms"],outer:["Outerwear"],shoe:["Shoes"],accessory:["Accessories","Ties"]};
+ for(let [id,cats] of Object.entries(groups)){let choices=items.filter(x=>cats.includes(x.cat));document.getElementById(id).value=choices.length?choices[Math.floor(Math.random()*choices.length)].id:""}
+ showOutfit();
+}
+function saveOutfit(){
+ showOutfit();if(!current.length)return alert("Choose some clothes first.");
+ saved.push({name:document.getElementById("outfitname").value.trim()||"Untitled outfit",ids:current.map(x=>x.id)});
+ persist();renderSaved();fillSelects();alert("Outfit saved!");
+}
+function renderSaved(){
+ document.getElementById("savedlist").innerHTML=saved.map((x,i)=>`<div class="panel"><strong>${esc(x.name)}</strong><p class="muted">${x.ids.map(id=>items.find(y=>y.id===id)?.name||"Removed item").map(esc).join(" · ")}</p><button onclick="deleteSaved(${i})">Delete</button></div>`).join("")||'<div class="empty">No saved outfits yet.</div>';
+ fillSelects();
+}
+function deleteSaved(i){saved.splice(i,1);persist();renderSaved()}
+function addPlan(){
+ let date=document.getElementById("plandate").value,index=document.getElementById("planoutfit").value;
+ if(!date||index==="")return alert("Choose a date and saved outfit.");
+ plans.push({date,index:Number(index)});persist();renderPlans();
+}
+function renderPlans(){
+ document.getElementById("plans").innerHTML=plans.sort((a,b)=>a.date.localeCompare(b.date)).map((p,i)=>`<div class="panel"><strong>${esc(p.date)}</strong><p>${esc(saved[p.index]?.name||"Outfit unavailable")}</p><button onclick="plans.splice(${i},1);persist();renderPlans()">Remove</button></div>`).join("")||'<div class="empty">Nothing planned yet.</div>';
+}
+function addWish(){
+ let name=document.getElementById("wishname").value.trim();if(!name)return;
+ wishes.push({name,note:document.getElementById("wishnote").value.trim()});persist();renderWishes();document.getElementById("wishname").value="";document.getElementById("wishnote").value="";
+}
+function renderWishes(){
+ document.getElementById("wishlist").innerHTML=wishes.map((x,i)=>`<div class="panel"><strong>${esc(x.name)}</strong><p class="muted">${esc(x.note)}</p><button onclick="wishes.splice(${i},1);persist();renderWishes()">Remove</button></div>`).join("")||'<div class="empty">Your wishlist is empty.</div>';
+}
+document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{
+ document.querySelectorAll(".tab,.section").forEach(x=>x.classList.remove("active"));
+ b.classList.add("active");document.getElementById(b.dataset.tab).classList.add("active");
+});
+render();renderSaved();renderPlans();renderWishes();
+</script>
+</body>
+</html>
