@@ -523,6 +523,742 @@ function render(){
   alert('Your browser could not open local storage. Try a current version of Chrome.');
  }
 })();
+
+<script>
+const categories=['Tops','Bottoms','Outerwear','Shoes','Accessories'];
+const styles=['Old Money','Smart Casual','Casual','Streetwear','Formal','Freestyle'];
+
+let db,data={items:[],looks:[],wishes:[],plans:[]};
+let photo='';
+
+function openDB(){
+ return new Promise((resolve,reject)=>{
+  const request=indexedDB.open('KLAWSET_DB',1);
+  request.onupgradeneeded=()=>request.result.createObjectStore('archive');
+  request.onsuccess=()=>resolve(request.result);
+  request.onerror=()=>reject(request.error);
+ });
+}
+
+function readData(){
+ return new Promise(resolve=>{
+  const tx=db.transaction('archive','readonly');
+  const req=tx.objectStore('archive').get('data');
+  req.onsuccess=()=>resolve(req.result||{items:[],looks:[],wishes:[],plans:[]});
+  req.onerror=()=>resolve({items:[],looks:[],wishes:[],plans:[]});
+ });
+}
+
+function persist(){
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction('archive','readwrite');
+  tx.objectStore('archive').put(data,'data');
+  tx.oncomplete=resolve;
+  tx.onerror=()=>reject(tx.error);
+ });
+}
+
+function id(){
+ return Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+}
+
+function esc(s=''){
+ return String(s).replace(/[&<>"']/g,c=>({
+ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+ }[c]));
+}
+
+/* --------------------------------
+   SMART STYLE ENGINE
+--------------------------------- */
+
+function itemText(x){
+ return `${x.name||''} ${x.color||''} ${x.brand||''}`.toLowerCase();
+}
+
+function has(x,words){
+ return words.some(w=>itemText(x).includes(w));
+}
+
+function isTie(x){
+ return has(x,['tie','necktie','bow tie']);
+}
+
+function isDressShirt(x){
+ return has(x,[
+  'dress shirt','button-up','button up','formal shirt',
+  'oxford shirt','collared shirt','white shirt',
+  'pinstripe shirt','formal'
+ ]);
+}
+
+function isTee(x){
+ return has(x,['tee','t-shirt','tshirt','graphic shirt','graphic tee']);
+}
+
+function isHoodie(x){
+ return has(x,['hoodie','sweatshirt','zip-up','zip up','zip hoodie']);
+}
+
+function isKnit(x){
+ return has(x,['sweater','knit','cardigan','crewneck','pullover']);
+}
+
+function isFormalBottom(x){
+ return has(x,['formal trouser','dress trouser','tailored trouser','pleated trouser','suit trouser']);
+}
+
+function isJeans(x){
+ return has(x,['jean','denim']);
+}
+
+function isSweat(x){
+ return has(x,['sweatpant','jogger','sweat']);
+}
+
+function isLoafer(x){
+ return has(x,['loafer','penny loafer']);
+}
+
+function isSneaker(x){
+ return has(x,['sneaker','trainer','speedcat','running shoe']);
+}
+
+function isBoot(x){
+ return has(x,['boot','derby','oxford shoe']);
+}
+
+function isFormalShoe(x){
+ return isLoafer(x)||isBoot(x);
+}
+
+function classify(x){
+ const c=x.category;
+ if(c==='Tops'){
+  if(isDressShirt(x))return 'formal-top';
+  if(isTee(x))return 'tee';
+  if(isKnit(x))return 'knit';
+  if(isHoodie(x))return 'hoodie';
+  return 'top';
+ }
+ if(c==='Bottoms'){
+  if(isFormalBottom(x))return 'formal-bottom';
+  if(isJeans(x))return 'jeans';
+  if(isSweat(x))return 'sweats';
+  return 'bottom';
+ }
+ if(c==='Outerwear'){
+  if(isHoodie(x))return 'hoodie';
+  if(isKnit(x))return 'knit';
+  return 'outerwear';
+ }
+ if(c==='Shoes'){
+  if(isFormalShoe(x))return 'formal-shoe';
+  if(isSneaker(x))return 'sneaker';
+  return 'shoe';
+ }
+ if(c==='Accessories'){
+  if(isTie(x))return 'tie';
+  if(has(x,['belt']))return 'belt';
+  if(has(x,['watch']))return 'watch';
+  if(has(x,['scarf']))return 'scarf';
+  return 'accessory';
+ }
+ return 'other';
+}
+
+function styleScore(x,style){
+ const type=classify(x);
+ const c=x.category;
+ let score=3;
+
+ const rules={
+  'Old Money':{
+   good:['formal-top','formal-bottom','knit','formal-shoe','belt','watch','scarf'],
+   bad:['hoodie','sweats']
+  },
+  'Smart Casual':{
+   good:['formal-top','knit','jeans','formal-bottom','formal-shoe','sneaker','watch'],
+   bad:['sweats']
+  },
+  'Casual':{
+   good:['tee','hoodie','jeans','sweats','sneaker','scarf'],
+   bad:['tie','formal-bottom']
+  },
+  'Streetwear':{
+   good:['tee','hoodie','jeans','sweats','sneaker','scarf'],
+   bad:['tie','formal-bottom','formal-shoe']
+  },
+  'Formal':{
+   good:['formal-top','formal-bottom','formal-shoe','tie','belt','watch'],
+   bad:['hoodie','tee','sweats','sneaker']
+  },
+  'Freestyle':{
+   good:[],
+   bad:[]
+  }
+ };
+
+ const r=rules[style]||rules.Freestyle;
+ if(r.good.includes(type))score+=5;
+ if(r.bad.includes(type))score-=7;
+
+ if(style==='Old Money'&&c==='Tops'&&type==='top')score-=2;
+ if(style==='Formal'&&c==='Outerwear'&&type==='hoodie')score-=8;
+ if(style==='Streetwear'&&type==='knit')score+=1;
+
+ return score;
+}
+
+function compatible(chosen,style){
+ const all=chosen.filter(Boolean);
+ const types=all.map(classify);
+
+ // A tie needs a proper collared/formal shirt.
+ if(types.includes('tie')&&!types.includes('formal-top'))return false;
+
+ // Avoid mixing very casual pieces with formal combinations.
+ if(types.includes('tie')){
+  if(types.includes('tee')||types.includes('hoodie'))return false;
+  if(types.includes('sweats'))return false;
+ }
+
+ if(style==='Formal'){
+  if(types.includes('tee')||types.includes('hoodie')||types.includes('sweats'))return false;
+ }
+
+ if(style==='Old Money'){
+  if(types.includes('hoodie')||types.includes('sweats'))return false;
+ }
+
+ if(style==='Streetwear'&&types.includes('tie'))return false;
+
+ // Prevent excessive conflicting layers.
+ const layers=all.filter(x=>
+  x.category==='Outerwear'
+ ).length;
+ if(layers>1)return false;
+
+ return true;
+}
+
+function getStyle(){
+ return document.getElementById('styleSelect')?.value||'Smart Casual';
+}
+
+function getCandidates(category,style){
+ return data.items
+  .filter(x=>x.category===category)
+  .map(x=>({item:x,score:styleScore(x,style)}))
+  .filter(x=>x.score>0)
+  .sort((a,b)=>b.score-a.score)
+  .map(x=>x.item);
+}
+
+/* --------------------------------
+   IMAGE UPLOAD
+--------------------------------- */
+
+function imageFromFile(file){
+ return new Promise((resolve,reject)=>{
+  if(!file||!file.type.startsWith('image/'))return reject('Choose an image.');
+  const reader=new FileReader();
+  reader.onload=()=>{
+   const img=new Image();
+   img.onload=()=>{
+    const scale=Math.min(1,1200/Math.max(img.width,img.height));
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.round(img.width*scale);
+    canvas.height=Math.round(img.height*scale);
+    canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+    resolve(canvas.toDataURL('image/jpeg',.82));
+   };
+   img.onerror=()=>reject('Could not read image.');
+   img.src=reader.result;
+  };
+  reader.onerror=()=>reject('Could not read file.');
+  reader.readAsDataURL(file);
+ });
+}
+
+function setPhoto(src){
+ photo=src;
+ const p=document.getElementById('preview');
+ p.src=src;
+ p.classList.remove('hidden');
+ document.getElementById('drop').querySelector('b').textContent='PHOTO READY ✓';
+}
+
+document.getElementById('file').onchange=async e=>{
+ try{if(e.target.files[0])setPhoto(await imageFromFile(e.target.files[0]));}
+ catch(err){alert(err)}
+};
+
+document.addEventListener('paste',async e=>{
+ if(!document.getElementById('modal').classList.contains('show'))return;
+ const f=[...(e.clipboardData?.items||[])].find(x=>x.type.startsWith('image/'));
+ if(f){
+  e.preventDefault();
+  try{setPhoto(await imageFromFile(f.getAsFile()));}
+  catch(err){alert(err)}
+ }
+});
+
+document.getElementById('drop').ondragover=e=>e.preventDefault();
+document.getElementById('drop').ondrop=async e=>{
+ e.preventDefault();
+ try{setPhoto(await imageFromFile(e.dataTransfer.files[0]));}
+ catch(err){alert(err)}
+};
+
+/* --------------------------------
+   WARDROBE
+--------------------------------- */
+
+function openModal(){
+ photo='';
+ document.getElementById('modal').classList.add('show');
+ document.getElementById('preview').classList.add('hidden');
+ document.getElementById('drop').querySelector('b').textContent='＋ ADD YOUR PHOTO';
+ ['itemName','itemColor','itemBrand'].forEach(x=>document.getElementById(x).value='');
+}
+
+function closeModal(){
+ document.getElementById('modal').classList.remove('show');
+}
+
+async function addItem(){
+ const name=document.getElementById('itemName').value.trim();
+ if(!name){alert('Give your piece a name first.');return}
+ data.items.unshift({
+  id:id(),name,
+  category:document.getElementById('itemCategory').value,
+  color:document.getElementById('itemColor').value,
+  brand:document.getElementById('itemBrand').value,
+  photo,wish:false
+ });
+ await persist();
+ closeModal();
+ render();
+}
+
+async function removeItem(itemId){
+ if(!confirm('Remove this piece?'))return;
+ data.items=data.items.filter(x=>x.id!==itemId);
+ data.looks.forEach(l=>l.ids=l.ids.filter(x=>x!==itemId));
+ await persist();
+ render();
+}
+
+async function toggleWish(itemId){
+ const item=data.items.find(x=>x.id===itemId);
+ if(!item)return;
+ item.wish=!item.wish;
+ await persist();
+ render();
+}
+
+function card(x){
+ return `<article class="item">
+ <div class="photo">${x.photo?`<img src="${x.photo}" alt="${esc(x.name)}">`:`<div class="placeholder">K.</div>`}
+ <button class="heart ${x.wish?'on':''}" onclick="toggleWish('${x.id}')">${x.wish?'♥':'♡'}</button></div>
+ <div class="item-info"><strong>${esc(x.name)}</strong>
+ <small>${esc(x.category)} · ${esc(x.color||'No colour')} ${x.brand?'· '+esc(x.brand):''}</small>
+ <div class="item-actions"><button onclick="removeItem('${x.id}')">REMOVE</button>
+ <button onclick="toggleWish('${x.id}')">${x.wish?'♥ WISHED':'♡ WISHLIST'}</button></div></div></article>`;
+}
+
+function renderItems(){
+ const term=document.getElementById('search').value.toLowerCase();
+ const cat=document.getElementById('filter').value;
+ let list=data.items.filter(x=>
+  (cat==='All'||x.category===cat)&&
+  (x.name+' '+x.color+' '+x.brand+' '+x.category).toLowerCase().includes(term)
+ );
+ if(document.getElementById('sort').value==='az')
+  list.sort((a,b)=>a.name.localeCompare(b.name));
+
+ document.getElementById('items').innerHTML=list.length?
+  list.map(card).join(''):
+  '<div class="empty"><strong>Your archive is waiting.</strong>Add your first piece to get started.</div>';
+
+ document.getElementById('count').textContent=data.items.length+' pieces collected';
+ document.getElementById('total').textContent=String(data.items.length).padStart(2,'0');
+}
+
+/* --------------------------------
+   OUTFIT STUDIO
+--------------------------------- */
+
+function buildFields(){
+ const host=document.getElementById('builderFields');
+
+ host.innerHTML=`
+ <div class="style-control" style="grid-column:1/-1;margin-bottom:12px">
+  <label class="muted">CHOOSE YOUR AESTHETIC</label>
+  <select id="styleSelect" style="width:100%;margin-top:8px" onchange="styleChanged()">
+   ${styles.map(s=>`<option>${s}</option>`).join('')}
+  </select>
+  <p id="styleDescription" class="muted" style="line-height:1.6;margin-top:10px">
+   Balanced combinations with a polished finish.
+  </p>
+ </div>
+ ${categories.map(c=>`
+ <label class="muted">${c.toUpperCase()}
+ <select data-category="${c}" onchange="renderPreview()">
+ <option value="">Choose a piece</option>
+ ${data.items.filter(x=>x.category===c).map(x=>
+ `<option value="${x.id}">${esc(x.name)}</option>`).join('')}
+ </select></label>`).join('')}`;
+
+ styleChanged();
+}
+
+function styleChanged(){
+ const descriptions={
+  'Old Money':'Timeless shirts, knitwear, tailored trousers and classic footwear.',
+  'Smart Casual':'A balanced mix of relaxed and polished pieces.',
+  'Casual':'Everyday tees, comfortable trousers and easy footwear.',
+  'Streetwear':'Relaxed silhouettes, hoodies, denim and sneakers.',
+  'Formal':'Clean dress shirts, tailored trousers and smart shoes.',
+  'Freestyle':'Experiment with different combinations while avoiding obvious clashes.'
+ };
+ const d=document.getElementById('styleDescription');
+ if(d)d.textContent=descriptions[getStyle()];
+ renderPreview();
+}
+
+function selected(){
+ return [...document.querySelectorAll('#builderFields select[data-category]')]
+  .map(s=>s.value).filter(Boolean);
+}
+
+function chosenItems(){
+ return selected().map(i=>data.items.find(x=>x.id===i)).filter(Boolean);
+}
+
+function renderPreview(){
+ const chosen=chosenItems();
+ const box=document.getElementById('previewGrid');
+ if(!box)return;
+
+ let warning='';
+ if(chosen.length&&!compatible(chosen,getStyle())){
+  warning='<div style="grid-column:1/-1;color:#ff8585;font-size:12px;margin-bottom:10px">⚠ These pieces may clash. Try changing one of them.</div>';
+ }
+ box.innerHTML=chosen.length?
+  warning+chosen.map(card).join(''):
+  '<div class="empty">Your outfit preview will appear here.</div>';
+}
+
+function clearBuilder(){
+ document.querySelectorAll('#builderFields select[data-category]').forEach(s=>s.value='');
+ renderPreview();
+}
+
+function randomPick(arr){
+ if(!arr.length)return null;
+ return arr[Math.floor(Math.random()*arr.length)];
+}
+
+function randomLook(){
+ const style=getStyle();
+ const topOptions=getCandidates('Tops',style);
+ const bottomOptions=getCandidates('Bottoms',style);
+ const shoeOptions=getCandidates('Shoes',style);
+ const outerOptions=getCandidates('Outerwear',style);
+ const accessoryOptions=getCandidates('Accessories',style);
+
+ if(!topOptions.length||!bottomOptions.length){
+  alert('Add at least one suitable top and bottom to generate a complete outfit.');
+  return;
+ }
+
+ let best=null;
+ let bestScore=-Infinity;
+
+ // Test multiple combinations and choose a compatible one.
+ for(let i=0;i<100;i++){
+  const outfit=[
+   randomPick(topOptions),
+   randomPick(bottomOptions),
+   randomPick(outerOptions),
+   randomPick(shoeOptions),
+   randomPick(accessoryOptions)
+  ].filter(Boolean);
+
+  if(!compatible(outfit,style))continue;
+
+  const score=outfit.reduce((sum,x)=>sum+styleScore(x,style),0)
+   +Math.random()*4;
+
+  if(score>bestScore){
+   best=outfit;
+   bestScore=score;
+  }
+ }
+
+ if(!best){
+  alert('Could not find a compatible outfit. Try Freestyle or add more pieces.');
+  return;
+ }
+
+ categories.forEach(c=>{
+  const select=document.querySelector(`[data-category="${c}"]`);
+  if(select){
+   const match=best.find(x=>x.category===c);
+   select.value=match?match.id:'';
+  }
+ });
+
+ const names={
+  'Old Money':'The Classic Edit',
+  'Smart Casual':'The Everyday Edit',
+  'Casual':'Off-Duty Look',
+  'Streetwear':'Street Archive',
+  'Formal':'The Tailored Edit',
+  'Freestyle':'Unexpected Combination'
+ };
+
+ document.getElementById('lookName').value=names[style]||'New Look';
+ renderPreview();
+}
+
+async function saveLook(){
+ const ids=selected();
+ if(!ids.length){alert('Choose at least one piece.');return}
+
+ const chosen=chosenItems();
+ if(!compatible(chosen,getStyle())){
+  if(!confirm('This combination may clash. Save it anyway?'))return;
+ }
+
+ data.looks.unshift({
+  id:id(),
+  name:document.getElementById('lookName').value.trim()||'Untitled look',
+  ids,
+  style:getStyle()
+ });
+
+ await persist();
+ renderLooks();
+ alert('Look saved!');
+}
+
+/* --------------------------------
+   SAVED LOOKS
+--------------------------------- */
+
+function renderLooks(){
+ document.getElementById('looks').innerHTML=data.looks.length?
+ data.looks.map(l=>{
+  const xs=l.ids.map(i=>data.items.find(x=>x.id===i)).filter(Boolean);
+  return `<article class="look">
+  <div class="look-photos">${xs.map(x=>x.photo?`<img src="${x.photo}">`:'<div class="noimg"></div>').join('')}</div>
+  <h3>${esc(l.name)}</h3>
+  <p class="muted">${xs.length} pieces · ${esc(l.style||'Custom look')}</p>
+  <button class="btn" onclick="loadLook('${l.id}')">EDIT LOOK</button>
+  <button class="btn danger" onclick="deleteLook('${l.id}')">DELETE</button>
+  </article>`;
+ }).join(''):
+ '<div class="empty"><strong>No saved looks yet.</strong>Build an outfit and save it here.</div>';
+
+ const s=document.getElementById('planLook');
+ s.innerHTML=data.looks.map(l=>`<option value="${l.id}">${esc(l.name)}</option>`).join('');
+}
+
+function loadLook(lookId){
+ const l=data.looks.find(x=>x.id===lookId);
+ if(!l)return;
+
+ showPage('builder');
+
+ const style=document.getElementById('styleSelect');
+ if(style&&styles.includes(l.style))style.value=l.style;
+
+ categories.forEach(c=>{
+  const sel=document.querySelector(`[data-category="${c}"]`);
+  if(sel)sel.value=l.ids.find(i=>data.items.find(x=>x.id===i)?.category===c)||'';
+ });
+
+ document.getElementById('lookName').value=l.name;
+ styleChanged();
+ renderPreview();
+}
+
+async function deleteLook(lookId){
+ if(!confirm('Delete this saved look?'))return;
+ data.looks=data.looks.filter(x=>x.id!==lookId);
+ data.plans=data.plans.filter(p=>p.lookId!==lookId);
+ await persist();
+ renderLooks();
+ renderPlans();
+}
+
+/* --------------------------------
+   PLANNER
+--------------------------------- */
+
+async function planLook(){
+ const date=document.getElementById('planDate').value;
+ const lookId=document.getElementById('planLook').value;
+ if(!date||!lookId){alert('Choose a date and saved look.');return}
+
+ data.plans=data.plans.filter(p=>p.date!==date);
+ data.plans.push({date,lookId});
+ await persist();
+ renderPlans();
+}
+
+async function removePlan(date){
+ data.plans=data.plans.filter(p=>p.date!==date);
+ await persist();
+ renderPlans();
+}
+
+function renderPlans(){
+ const plans=[...data.plans].sort((a,b)=>a.date.localeCompare(b.date));
+ document.getElementById('plans').innerHTML=plans.length?
+ plans.map(p=>{
+  const l=data.looks.find(x=>x.id===p.lookId);
+  return `<div class="panel"><strong>${esc(p.date)}</strong>
+  <p>${esc(l?.name||'Look no longer available')}</p>
+  <button class="btn danger" onclick="removePlan('${p.date}')">REMOVE</button></div>`;
+ }).join(''):
+ '<div class="empty">Your outfit calendar is empty.</div>';
+}
+
+/* --------------------------------
+   WISHLIST
+--------------------------------- */
+
+async function addWish(){
+ const name=prompt('What piece are you looking for?');
+ if(!name?.trim())return;
+ data.wishes.push({id:id(),name:name.trim()});
+ await persist();
+ renderWishes();
+}
+
+async function removeWish(wishId){
+ data.wishes=data.wishes.filter(x=>x.id!==wishId);
+ await persist();
+ renderWishes();
+}
+
+function renderWishes(){
+ document.getElementById('wishes').innerHTML=data.wishes.length?
+ data.wishes.map(w=>
+ `<article class="item"><div class="photo"><div class="placeholder">♡</div></div>
+ <div class="item-info"><strong>${esc(w.name)}</strong>
+ <div class="item-actions"><button onclick="removeWish('${w.id}')">REMOVE</button></div>
+ </div></article>`).join(''):
+ '<div class="empty"><strong>Nothing on your radar.</strong>Add a piece you want someday.</div>';
+}
+
+/* --------------------------------
+   NAVIGATION
+--------------------------------- */
+
+function showPage(page){
+ document.getElementById('hero').classList.toggle('hidden',page!=='wardrobe');
+ document.querySelectorAll('main>section').forEach(s=>s.classList.add('hidden'));
+ document.getElementById(page).classList.remove('hidden');
+
+ document.querySelectorAll('nav button').forEach(b=>
+  b.classList.toggle('active',b.dataset.page===page)
+ );
+
+ if(page==='builder'){
+  buildFields();
+  renderPreview();
+ }
+ if(page==='saved')renderLooks();
+ if(page==='planner'){renderLooks();renderPlans();}
+ if(page==='wishlist')renderWishes();
+
+ window.scrollTo({top:0,behavior:'smooth'});
+}
+
+document.querySelectorAll('nav button').forEach(b=>
+ b.onclick=()=>showPage(b.dataset.page)
+);
+
+document.getElementById('search').oninput=renderItems;
+document.getElementById('filter').onchange=renderItems;
+document.getElementById('sort').onchange=renderItems;
+
+/* --------------------------------
+   BACKUP AND RESTORE
+--------------------------------- */
+
+function backup(){
+ const blob=new Blob([JSON.stringify(data)],{type:'application/json'});
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(blob);
+ a.download='klawset-backup.json';
+ a.click();
+ URL.revokeObjectURL(a.href);
+}
+
+document.querySelector('.header-right .btn').onclick=backup;
+
+document.getElementById('restoreFile').onchange=async e=>{
+ const f=e.target.files[0];
+ if(!f)return;
+ try{
+  const restored=JSON.parse(await f.text());
+  if(!Array.isArray(restored.items)||!Array.isArray(restored.looks))throw Error();
+
+  if(!confirm('Replace your current KLAWSET data with this backup?'))return;
+
+  data={
+   items:restored.items,
+   looks:restored.looks,
+   wishes:restored.wishes||[],
+   plans:restored.plans||[]
+  };
+
+  await persist();
+  render();
+  alert('Backup restored!');
+ }catch{
+  alert('That backup file could not be read.');
+ }
+ e.target.value='';
+};
+
+document.querySelector('.header-right .btn').addEventListener('contextmenu',e=>{
+ e.preventDefault();
+ document.getElementById('restoreFile').click();
+});
+
+/* --------------------------------
+   INITIALIZATION
+--------------------------------- */
+
+function render(){
+ renderItems();
+ renderLooks();
+ renderPlans();
+ renderWishes();
+}
+
+(async()=>{
+ try{
+  db=await openDB();
+  data=await readData();
+
+  // Ensure older backups have all expected collections.
+  data.items=data.items||[];
+  data.looks=data.looks||[];
+  data.wishes=data.wishes||[];
+  data.plans=data.plans||[];
+
+  render();
+ }catch(e){
+  alert('Your browser could not open local storage. Try a current version of Chrome.');
+ }
+})();
 </script>
-</body>
-</html>
+
